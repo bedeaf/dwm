@@ -190,6 +190,7 @@ typedef struct SwallowDef {
   struct SwallowDef *next;
 } SwallowDef;
 
+static void activate(Client *c);
 static void applyrules(Client *c);
 static int applysizehints(Client *c, int *x, int *y, int *w, int *h,
                           int interact);
@@ -478,6 +479,29 @@ int applysizehints(Client *c, int *x, int *y, int *w, int *h, int interact) {
       *h = MIN(*h, c->maxh);
   }
   return *x != c->x || *y != c->y || *w != c->w || *h != c->h;
+}
+
+/* Bring c in front of the user: its monitor, its (lowest) tag or the
+ * scratchpad, shown if it was hidden, focused, pointer on it. */
+void activate(Client *c) {
+  Monitor *m = c->mon;
+  Arg a;
+
+  if (m != selmon) {
+    unfocus(selmon->sel, 0);
+    selmon = m;
+  }
+  if (c->tags & SPTAG)
+    m->tagset[m->seltags] |= SPTAG;
+  else if (!ISVISIBLE(c) && (c->tags & TAGMASK)) {
+    a.ui = c->tags & TAGMASK & -(c->tags & TAGMASK);
+    view(&a);
+  }
+  if (HIDDEN(c))
+    showwin(c);
+  focus(c);
+  arrange(m);
+  XWarpPointer(dpy, None, c->win, 0, 0, 0, 0, c->w / 2, c->h / 2);
 }
 
 void arrange(Monitor *m) {
@@ -887,7 +911,13 @@ void clientmessage(XEvent *e) {
       setfullscreen(c, (cme->data.l[0] == 1 ||
                         (cme->data.l[0] == 2 && !c->isfullscreen)));
   } else if (cme->message_type == netatom[NetActiveWindow]) {
-    if (c != selmon->sel && !c->isurgent)
+    /* Source 2 is a pager acting for the user (the `wins` list, xdotool
+     * windowactivate): go to the window, its tag and monitor, unhiding it.
+     * Applications (source 0/1) still only get the urgent hint, so they
+     * cannot steal focus. */
+    if (cme->data.l[0] == 2)
+      activate(c);
+    else if (c != selmon->sel && !c->isurgent)
       seturgent(c, 1);
   } else if (cme->message_type == swallow_atom) {
     SwallowDef *node;

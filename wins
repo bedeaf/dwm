@@ -1,0 +1,33 @@
+#!/bin/sh
+# wins: every open window in dmenu (all tags, hidden ones too); the picked one
+# comes to the front. dwm handles the jump: xdotool sends _NET_ACTIVE_WINDOW
+# as a pager (source 2), which dwm answers with its activate().
+# Bound to Alt+g in config.h; installed next to dwm by make install.
+set -u
+
+current=$(xdotool getactivewindow 2>/dev/null || echo none)
+list=$(xprop -root -notype _NET_CLIENT_LIST | sed 's/.*# //; s/, /\n/g' |
+    while read -r id; do
+        [ -n "$id" ] || continue
+        [ "$(printf '%d' "$id")" = "$current" ] && continue   # already here
+        info=$(xprop -id "$id" -notype WM_CLASS WM_STATE 2>/dev/null)
+        class=$(printf '%s\n' "$info" | sed -n 's/^WM_CLASS = ".*", "\(.*\)"$/\1/p')
+        title=$(xdotool getwindowname "$id" 2>/dev/null)
+        hidden=
+        printf '%s\n' "$info" | grep -q 'window state: Iconic' && hidden='  (hidden)'
+        printf '%s\t%-14s %s%s\n' "$id" "${class:-?}" "${title:-?}" "$hidden"
+    done)
+
+if [ -z "$list" ]; then
+    notify-send -a wins -t 2000 "Windows" "No other window is open"
+    exit 0
+fi
+
+lines=$(printf '%s\n' "$list" | wc -l)
+[ "$lines" -gt 20 ] && lines=20
+picked=$(printf '%s\n' "$list" | cut -f2- |
+    dmenu -i -l "$lines" -p windows \
+        -nb '#000000' -nf '#a0a0a0' -sb '#202020' -sf '#e0e0e0') || exit 0
+id=$(printf '%s\n' "$list" | awk -F'\t' -v s="$picked" '$2 == s { print $1; exit }')
+[ -n "$id" ] && xdotool windowactivate "$id" 2>/dev/null
+exit 0

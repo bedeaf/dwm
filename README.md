@@ -11,6 +11,7 @@ My daily window manager on Void Linux. Based on dwm 6.3 and the terror-dwm fork,
 - Stable tray ordering, including native XEmbed and bridged StatusNotifier icons.
 - Bar labels use application names instead of document or terminal titles.
 - Automatic terminal swallowing on Linux, including terminals sharing urxvtd.
+- A window list (`Alt+g`): pick any window and dwm brings it to the front, switching its tag and monitor and unhiding it. Pager requests (`_NET_ACTIVE_WINDOW` source 2) do this; applications still only get the urgent hint, so they cannot steal focus.
 - Tests cover bar-label privacy and 720 tray docking permutations. Separate X11 tests exercise pointer grabs and tray stacking.
 
 ## Build and use
@@ -26,9 +27,9 @@ sudo make install
 
 Read `config.h` before compiling. `config.def.h` contains the same defaults. Add `exec dwm` to the end of your X session startup file. The companion [Void configuration](https://github.com/merthium/void-config) includes a small `.xinitrc` and slstatus.
 
-`Alt` is the modifier. `Alt+a` opens a terminal, `Alt+p` opens dmenu, `Alt+j/k` changes focus, `Alt+1–9` changes tags, `Alt+h` hides a window, `Alt+Shift+s` restores hidden windows, and `Alt+grave` toggles the scratchpad. `Alt+Shift+q` exits.
+`Alt` is the modifier. `Alt+a` opens a terminal, `Alt+p` opens dmenu, `Alt+j/k` changes focus, `Alt+1–9` changes tags, `Alt+h` hides a window, `Alt+Shift+s` restores hidden windows, and `Alt+grave` toggles the scratchpad. `Alt+e` opens SpaceFM, `Alt+g` lists every open window and `Alt+Shift+l` locks the screen. `Alt+o` opens the ymuse music player; `Alt+x` plays or pauses, `Alt+v` and `Alt+z` skip forward and back. `Alt+Shift+q` exits.
 
-Optional commands: urxvt, dmenu, mc, htop, zathura, xdg-open, pavucontrol, pactl, brightnessctl, flameshot, networkmanager_dmenu, upower and cal. Adjust the launchers and battery device for your machine. Personal helper commands have been replaced with standard programs. Fonts: Fragment Mono and Lilex Nerd Font Mono; change `fonts` if needed.
+Optional commands: urxvt, dmenu, spacefm, ymuse, mpc (with mpd), xdotool and xprop (for `wins`), loginctl, htop, zathura, xdg-open, pavucontrol, pactl, brightnessctl, flameshot, networkmanager_dmenu, upower and cal. Adjust the launchers and battery device for your machine. Personal helper commands have been replaced with standard programs. Fonts: Fragment Mono and Lilex Nerd Font Mono; change `fonts` if needed.
 
 The X11 tests must run on a separate X server with `DWM_ISOLATED_X_TEST=1`; they are not part of `make test`.
 
