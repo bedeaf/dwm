@@ -46,16 +46,21 @@ tests/tray-stacking: tests/tray-stacking.c dwm.c drw.c util.c config.h config.mk
 	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/tray-stacking.c drw.c util.c ${LDFLAGS}
 
 # Use a separate X server and explicitly set DWM_ISOLATED_X_TEST=1.
-test-x11: tests/grab-release tests/tray-stacking tests/swallow
+test-x11: tests/grab-release tests/tray-stacking tests/swallow tests/activate
 	./tests/grab-release
 	./tests/tray-stacking
 	./tests/swallow
 	./tests/swallow --sanitized-test
+	./tests/activate
+
+tests/activate: tests/activate.c dwm.c drw.c util.c config.h config.mk drw.h util.h push.c
+	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/activate.c drw.c util.c ${LDFLAGS}
 
 tests/swallow: tests/swallow.c dwm.c drw.c util.c config.h config.mk drw.h util.h push.c
 	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/swallow.c drw.c util.c ${LDFLAGS}
 
 clean:
+	rm -f tests/activate
 	rm -f tests/swallow
 	rm -f tests/event-storm
 	rm -f tests/tray-stacking
@@ -76,12 +81,15 @@ install: all
 	mkdir -p ${DESTDIR}${PREFIX}/bin
 	cp -f dwm ${DESTDIR}${PREFIX}/bin
 	chmod 755 ${DESTDIR}${PREFIX}/bin/dwm
+	cp -f wins ${DESTDIR}${PREFIX}/bin
+	chmod 755 ${DESTDIR}${PREFIX}/bin/wins
 	mkdir -p ${DESTDIR}${MANPREFIX}/man1
 	sed "s/VERSION/${VERSION}/g" < dwm.1 > ${DESTDIR}${MANPREFIX}/man1/dwm.1
 	chmod 644 ${DESTDIR}${MANPREFIX}/man1/dwm.1
 
 uninstall:
 	rm -f ${DESTDIR}${PREFIX}/bin/dwm\
+		${DESTDIR}${PREFIX}/bin/wins\
 		${DESTDIR}${MANPREFIX}/man1/dwm.1
 
 .PHONY: all options test test-x11 clean dist install uninstall

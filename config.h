@@ -42,7 +42,6 @@ static const char *colors[][3] = {
 
 static const char *tags[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
 static const Rule rules[] = {
-    {"Emacs", NULL, NULL, 1 << 1, 0, -1},
     {"popup", NULL, NULL, 0, 1, -1},
     {"Blueman-manager", NULL, NULL, 0, 1, -1},
     {"URxvt", "scratchpad", NULL, SPTAG, 1, -1},
@@ -80,7 +79,13 @@ static const char *dmenucmd[] = {
     "dmenu_run", "-m", dmenumon, "-nb", col_bg, "-nf", col_fg_norm,
     "-sb", col_bg_sel, "-sf", col_fg_sel, "-p", ">>>", NULL};
 static const char *termcmd[] = {"/bin/sh", "-c", "urxvtc +j || urxvt +j", NULL};
-static const char *filetuicmd[] = {"urxvt", "-e", "mc", NULL};
+static const char *filecmd[] = {"spacefm", NULL};
+/* Music: mpd with the ymuse player; mpc for the keys. */
+static const char *playercmd[] = {"ymuse", NULL};
+/* wins (in this repository): dmenu list of every window; the pick comes to
+ * the front, from any tag or monitor, unhidden. */
+static const char *winscmd[] = {"wins", NULL};
+static const char *lockcmd[] = {"loginctl", "lock-session", NULL};
 static const char *scratchpadcmd[] = {
     "/bin/sh", "-c", "urxvtc +j -name scratchpad -geometry 100x28 || urxvt +j -name scratchpad -geometry 100x28", NULL};
 static const char *brightnessup[] = {"brightnessctl", "set", "5%+", NULL};
@@ -104,7 +109,9 @@ static Key keys[] = {
     {MODKEY, XK_y, spawn, SHCMD("networkmanager_dmenu")},
     {0, XF86XK_MonBrightnessUp, spawn, {.v = brightnessup}},
     {0, XF86XK_MonBrightnessDown, spawn, {.v = brightnessdown}},
-    {MODKEY, XK_e, spawn, {.v = filetuicmd}},
+    {MODKEY, XK_e, spawn, {.v = filecmd}},
+    {MODKEY, XK_g, spawn, {.v = winscmd}},
+    {MODKEY | ShiftMask, XK_l, spawn, {.v = lockcmd}},
     {MODKEY, XK_d, spawn, {.v = pdfcmd}},
     {MODKEY, XK_w, spawn, {.v = volumecmd}},
     {MODKEY, XK_r, spawn, {.v = taskcmd}},
@@ -113,6 +120,14 @@ static Key keys[] = {
     {0, XF86XK_AudioLowerVolume, spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ -5%")},
     {0, XF86XK_AudioRaiseVolume, spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ +5%")},
     {0, XF86XK_AudioMute, spawn, SHCMD("pactl set-sink-mute @DEFAULT_SINK@ toggle")},
+    {0, XF86XK_AudioPlay, spawn, SHCMD("mpc -q toggle")},
+    {0, XF86XK_AudioStop, spawn, SHCMD("mpc -q stop")},
+    {0, XF86XK_AudioNext, spawn, SHCMD("mpc -q next")},
+    {0, XF86XK_AudioPrev, spawn, SHCMD("mpc -q prev")},
+    {MODKEY, XK_o, spawn, {.v = playercmd}},
+    {MODKEY, XK_x, spawn, SHCMD("mpc -q toggle")},
+    {MODKEY, XK_v, spawn, SHCMD("mpc -q next")},
+    {MODKEY, XK_z, spawn, SHCMD("mpc -q prev")},
     {MODKEY, XK_n, spawn, SHCMD("urxvtc +j -e nvim || urxvt +j -e nvim")},
     {MODKEY, XK_p, spawn, {.v = dmenucmd}},
     {MODKEY, XK_a, spawn, {.v = termcmd}},
