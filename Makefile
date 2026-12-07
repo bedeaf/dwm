@@ -46,12 +46,16 @@ tests/tray-stacking: tests/tray-stacking.c dwm.c drw.c util.c config.h config.mk
 	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/tray-stacking.c drw.c util.c ${LDFLAGS}
 
 # Use a separate X server and explicitly set DWM_ISOLATED_X_TEST=1.
-test-x11: tests/grab-release tests/tray-stacking tests/swallow tests/activate
+test-x11: tests/grab-release tests/tray-stacking tests/tray-hide tests/swallow tests/activate
 	./tests/grab-release
 	./tests/tray-stacking
+	./tests/tray-hide
 	./tests/swallow
 	./tests/swallow --sanitized-test
 	./tests/activate
+
+tests/tray-hide: tests/tray-hide.c dwm.c drw.c util.c config.h config.mk drw.h util.h push.c
+	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/tray-hide.c drw.c util.c ${LDFLAGS}
 
 tests/activate: tests/activate.c dwm.c drw.c util.c config.h config.mk drw.h util.h push.c
 	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/activate.c drw.c util.c ${LDFLAGS}
@@ -64,6 +68,7 @@ clean:
 	rm -f tests/swallow
 	rm -f tests/event-storm
 	rm -f tests/tray-stacking
+	rm -f tests/tray-hide
 	rm -f tests/tray-order
 	rm -f tests/bar-labels
 	rm -f tests/grab-release
