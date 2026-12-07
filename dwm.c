@@ -3555,8 +3555,10 @@ void unmapnotify(XEvent *e) {
     else
       unmanage(c, 0);
   } else if ((c = wintosystrayicon(ev->window))) {
-    if (c->tags)
-      XMapRaised(dpy, c->win);
+    /* A hidden icon was unmapped by updatesystray(): nothing changed. */
+    if (!c->tags)
+      return;
+    XMapRaised(dpy, c->win);
     updatesystray();
   }
 }
@@ -3979,9 +3981,10 @@ void updatesystray(void) {
   XConfigureWindow(dpy, systray->win,
                    CWX | CWY | CWWidth | CWHeight | CWSibling | CWStackMode,
                    &wc);
-  /* Keep the tray just above the bar, beneath fullscreen windows and lockers. */
+  /* Keep the tray just above the bar, beneath fullscreen windows and lockers.
+   * Icons were mapped one by one above: mapping all subwindows would also map
+   * hidden icons, whose UnmapNotify then calls this again, forever. */
   XMapWindow(dpy, systray->win);
-  XMapSubwindows(dpy, systray->win);
   XSetForeground(dpy, drw->gc, scheme[SchemeNorm][ColBg].pixel);
   XFillRectangle(dpy, systray->win, drw->gc, 0, 0, (unsigned int)w,
                  (unsigned int)bh);

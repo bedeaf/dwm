@@ -5,5 +5,6 @@
 /tests/tray-order
 /tests/grab-release
 /tests/tray-stacking
+/tests/tray-hide
 /tests/tag-animation
 /tests/swallow
