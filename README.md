@@ -27,9 +27,13 @@ sudo make install
 
 Read `config.h` before compiling. `config.def.h` contains the same defaults. Add `exec dwm` to the end of your X session startup file. The companion [Void configuration](https://github.com/merthium/void-config) includes a small `.xinitrc` and slstatus.
 
-`Alt` is the modifier. `Alt+a` opens a terminal, `Alt+p` opens dmenu, `Alt+j/k` changes focus, `Alt+1–9` changes tags, `Alt+h` hides a window, `Alt+Shift+s` restores hidden windows, and `Alt+grave` toggles the scratchpad. `Alt+e` opens SpaceFM, `Alt+g` lists every open window and `Alt+Shift+l` locks the screen. `Alt+o` opens the ymuse music player; `Alt+x` plays or pauses, `Alt+v` and `Alt+z` skip forward and back. `Alt+Shift+q` exits.
+`Alt` is the modifier. `Alt+a` opens a terminal, `Alt+p` opens dmenu, `Alt+j/k` changes focus, `Alt+1–9` changes tags, `Alt+h` hides a window, `Alt+Shift+s` restores hidden windows, and `Alt+grave` toggles the scratchpad. `Alt+Shift+l` locks the screen and `Alt+Shift+q` exits.
 
-Optional commands: urxvt, dmenu, spacefm, ymuse, mpc (with mpd), xdotool and xprop (for `wins`), loginctl, htop, zathura, xdg-open, pavucontrol, pactl, brightnessctl, flameshot, networkmanager_dmenu, upower and cal. Adjust the launchers and battery device for your machine. Personal helper commands have been replaced with standard programs. Fonts: Fragment Mono and Lilex Nerd Font Mono; change `fonts` if needed.
+Program keys use the first letter of what they open: `Alt+w` web, `Alt+Shift+w` wifi, `Alt+e` file explorer (SpaceFM), `Alt+d` documents, `Alt+n` nvim, `Alt+r` resources (btop), `Alt+v` volume mixer, `Alt+o` music (ymuse), `Alt+g` go to a window. Everything else starts from `Alt+p`.
+
+`Alt+d` runs `pdf`, a dmenu list of the PDF, EPUB, CBZ and XPS files under your home folder: the ones opened last come first, then the newest. The pick opens in [sioyek](https://sioyek.info). `PDF_DIRS` limits the folders searched.
+
+Optional commands: urxvt, dmenu, spacefm, ymuse, mpc (with mpd), xdotool and xprop (for `wins`), loginctl, btop, nvim, sioyek and fd (for `pdf`), xdg-open, pavucontrol, pactl, brightnessctl, flameshot, networkmanager_dmenu, upower and cal. Adjust the launchers and battery device for your machine. Personal helper commands have been replaced with standard programs. Fonts: Fragment Mono and Lilex Nerd Font Mono; change `fonts` if needed.
 
 The X11 tests must run on a separate X server with `DWM_ISOLATED_X_TEST=1`; they are not part of `make test`.
 
