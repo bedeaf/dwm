@@ -103,12 +103,12 @@ static const char *statusclockcmd[] = {
 static const char **statuscmds[] = {statusbatcmd, statusclockcmd};
 
 static Key keys[] = {
-    /* Programs: the letter is the name. */
+    /* Programs. */
     {MODKEY, XK_p, spawn, {.v = dmenucmd}},
     {MODKEY, XK_a, spawn, {.v = termcmd}},
     {MODKEY, XK_grave, togglescratch, {.v = scratchpadcmd}},
-    {MODKEY, XK_w, spawn, {.v = browsercmd}},            /* web */
-    {MODKEY | ShiftMask, XK_w, spawn, {.v = wificmd}},   /* wifi */
+    {MODKEY, XK_s, spawn, {.v = browsercmd}},            /* browser */
+    {MODKEY, XK_y, spawn, {.v = wificmd}},               /* wifi */
     {MODKEY, XK_e, spawn, {.v = filecmd}},               /* explorer */
     {MODKEY, XK_d, spawn, {.v = pdfcmd}},                /* documents */
     {MODKEY, XK_n, spawn, {.v = editorcmd}},             /* nvim */
