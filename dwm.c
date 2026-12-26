@@ -295,6 +295,7 @@ static void tagmon(const Arg *arg);
 static void tile(Monitor *);
 static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
+static void togglefullscreen(const Arg *arg);
 static void togglegaps(const Arg *arg);
 static void togglescratch(const Arg *arg);
 static void toggletag(const Arg *arg);
@@ -3015,6 +3016,12 @@ void setgaps(const Arg *arg) {
 
   gappx = MAX(next, 0);
   arrange(NULL);
+}
+
+void togglefullscreen(const Arg *arg) {
+  (void)arg;
+  if (selmon->sel)
+    setfullscreen(selmon->sel, !selmon->sel->isfullscreen);
 }
 
 void togglegaps(const Arg *arg) {
