@@ -89,8 +89,6 @@ static const char *filecmd[] = {"spacefm", NULL};
  * list of every window that brings the pick to the front. */
 static const char *pdfcmd[] = {"pdf", NULL};
 static const char *winscmd[] = {"wins", NULL};
-static const char *mixercmd[] = {"pavucontrol", NULL};
-static const char *wificmd[] = {"networkmanager_dmenu", NULL};
 static const char *playercmd[] = {"ymuse", NULL};
 static const char *lockcmd[] = {"loginctl", "lock-session", NULL};
 static const char *brightnessup[] = {"brightnessctl", "set", "5%+", NULL};
@@ -108,12 +106,10 @@ static Key keys[] = {
     {MODKEY, XK_a, spawn, {.v = termcmd}},
     {MODKEY, XK_grave, togglescratch, {.v = scratchpadcmd}},
     {MODKEY, XK_s, spawn, {.v = browsercmd}},            /* browser */
-    {MODKEY, XK_y, spawn, {.v = wificmd}},               /* wifi */
     {MODKEY, XK_e, spawn, {.v = filecmd}},               /* explorer */
     {MODKEY, XK_d, spawn, {.v = pdfcmd}},                /* documents */
     {MODKEY, XK_n, spawn, {.v = editorcmd}},             /* nvim */
     {MODKEY, XK_r, spawn, {.v = topcmd}},                /* resources */
-    {MODKEY, XK_v, spawn, {.v = mixercmd}},              /* volume */
     {MODKEY, XK_o, spawn, {.v = playercmd}},             /* music */
     {MODKEY, XK_g, spawn, {.v = winscmd}},               /* go to a window */
 
@@ -138,6 +134,11 @@ static Key keys[] = {
     {0, XF86XK_AudioPrev, spawn, SHCMD("mpc -q prev")},
 
     /* Windows and layouts. */
+    {MODKEY, XK_w, togglefullscreen, {0}},               /* whole screen */
+    {MODKEY, XK_z, shiftview, {.i = -1}},                /* tag to the left */
+    {MODKEY, XK_x, shiftview, {.i = +1}},                /* tag to the right */
+    {MODKEY, XK_y, togglegaps, {0}},
+    {MODKEY, XK_v, setmfact, {.f = 1.55}},               /* split as at start */
     {MODKEY, XK_b, togglebar, {0}},
     {MODKEY, XK_j, focusstackvis, {.i = +1}},
     {MODKEY, XK_k, focusstackvis, {.i = -1}},
