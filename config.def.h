@@ -75,26 +75,26 @@ static const Layout layouts[] = {
   }
 
 static char dmenumon[12] = "0";
+#define TERM(...) "/bin/sh", "-c", "urxvtc +j " __VA_ARGS__ " || urxvt +j " __VA_ARGS__, NULL
 static const char *dmenucmd[] = {
     "dmenu_run", "-m", dmenumon, "-nb", col_bg, "-nf", col_fg_norm,
     "-sb", col_bg_sel, "-sf", col_fg_sel, "-p", ">>>", NULL};
-static const char *termcmd[] = {"/bin/sh", "-c", "urxvtc +j || urxvt +j", NULL};
+static const char *termcmd[] = {TERM("")};
+static const char *scratchpadcmd[] = {TERM("-name scratchpad -geometry 100x28")};
+static const char *editorcmd[] = {TERM("-e nvim")};
+static const char *topcmd[] = {TERM("-e btop")};
+static const char *browsercmd[] = {"xdg-open", "https://duckduckgo.com", NULL};
 static const char *filecmd[] = {"spacefm", NULL};
-/* Music: mpd with the ymuse player; mpc for the keys. */
-static const char *playercmd[] = {"ymuse", NULL};
-/* wins (in this repository): dmenu list of every window; the pick comes to
- * the front, from any tag or monitor, unhidden. */
+/* pdf and wins are in this repository: a document picker for sioyek, and a
+ * list of every window that brings the pick to the front. */
+static const char *pdfcmd[] = {"pdf", NULL};
 static const char *winscmd[] = {"wins", NULL};
+static const char *mixercmd[] = {"pavucontrol", NULL};
+static const char *wificmd[] = {"networkmanager_dmenu", NULL};
+static const char *playercmd[] = {"ymuse", NULL};
 static const char *lockcmd[] = {"loginctl", "lock-session", NULL};
-static const char *scratchpadcmd[] = {
-    "/bin/sh", "-c", "urxvtc +j -name scratchpad -geometry 100x28 || urxvt +j -name scratchpad -geometry 100x28", NULL};
 static const char *brightnessup[] = {"brightnessctl", "set", "5%+", NULL};
 static const char *brightnessdown[] = {"brightnessctl", "set", "5%-", NULL};
-static const char *pdfcmd[] = {"zathura", NULL};
-static const char *browsercmd[] = {"xdg-open", "https://duckduckgo.com", NULL};
-static const char *volumecmd[] = {"pavucontrol", NULL};
-static const char *taskcmd[] = {"urxvt", "-e", "htop", NULL};
-static const char *flameshotcmd[] = {"sh", "-c", "QT_QPA_PLATFORM=xcb flameshot gui", NULL};
 static const char *statusbatcmd[] = {
     "urxvtc", "+j", "-e", "watch", "-n", "5", "upower", "-i",
     "/org/freedesktop/UPower/devices/battery_BAT0", NULL};
@@ -103,20 +103,32 @@ static const char *statusclockcmd[] = {
 static const char **statuscmds[] = {statusbatcmd, statusclockcmd};
 
 static Key keys[] = {
-    {0, XK_Print, spawn, {.v = flameshotcmd}},
-    {MODKEY, XK_Print, spawn, SHCMD("flameshot full -p ~/Pictures/Screenshots")},
-    {MODKEY | ShiftMask, XK_p, spawn, {.v = pdfcmd}},
-    {MODKEY, XK_y, spawn, SHCMD("networkmanager_dmenu")},
-    {0, XF86XK_MonBrightnessUp, spawn, {.v = brightnessup}},
-    {0, XF86XK_MonBrightnessDown, spawn, {.v = brightnessdown}},
-    {MODKEY, XK_e, spawn, {.v = filecmd}},
-    {MODKEY, XK_g, spawn, {.v = winscmd}},
+    /* Programs: the letter is the name. */
+    {MODKEY, XK_p, spawn, {.v = dmenucmd}},
+    {MODKEY, XK_a, spawn, {.v = termcmd}},
+    {MODKEY, XK_grave, togglescratch, {.v = scratchpadcmd}},
+    {MODKEY, XK_w, spawn, {.v = browsercmd}},            /* web */
+    {MODKEY | ShiftMask, XK_w, spawn, {.v = wificmd}},   /* wifi */
+    {MODKEY, XK_e, spawn, {.v = filecmd}},               /* explorer */
+    {MODKEY, XK_d, spawn, {.v = pdfcmd}},                /* documents */
+    {MODKEY, XK_n, spawn, {.v = editorcmd}},             /* nvim */
+    {MODKEY, XK_r, spawn, {.v = topcmd}},                /* resources */
+    {MODKEY, XK_v, spawn, {.v = mixercmd}},              /* volume */
+    {MODKEY, XK_o, spawn, {.v = playercmd}},             /* music */
+    {MODKEY, XK_g, spawn, {.v = winscmd}},               /* go to a window */
+
+    /* Session. */
     {MODKEY | ShiftMask, XK_l, spawn, {.v = lockcmd}},
-    {MODKEY, XK_d, spawn, {.v = pdfcmd}},
-    {MODKEY, XK_w, spawn, {.v = volumecmd}},
-    {MODKEY, XK_r, spawn, {.v = taskcmd}},
     {MODKEY | ShiftMask, XK_q, quit, {.i = 0}},
     {MODKEY | ControlMask | ShiftMask, XK_q, quit, {.i = 1}},
+
+    /* Screenshots: pick an area, whole screen. */
+    {0, XK_Print, spawn, SHCMD("QT_QPA_PLATFORM=xcb flameshot gui")},
+    {MODKEY, XK_Print, spawn, SHCMD("flameshot full -c")},
+
+    /* Hardware and headset keys. */
+    {0, XF86XK_MonBrightnessUp, spawn, {.v = brightnessup}},
+    {0, XF86XK_MonBrightnessDown, spawn, {.v = brightnessdown}},
     {0, XF86XK_AudioLowerVolume, spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ -5%")},
     {0, XF86XK_AudioRaiseVolume, spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ +5%")},
     {0, XF86XK_AudioMute, spawn, SHCMD("pactl set-sink-mute @DEFAULT_SINK@ toggle")},
@@ -124,14 +136,8 @@ static Key keys[] = {
     {0, XF86XK_AudioStop, spawn, SHCMD("mpc -q stop")},
     {0, XF86XK_AudioNext, spawn, SHCMD("mpc -q next")},
     {0, XF86XK_AudioPrev, spawn, SHCMD("mpc -q prev")},
-    {MODKEY, XK_o, spawn, {.v = playercmd}},
-    {MODKEY, XK_x, spawn, SHCMD("mpc -q toggle")},
-    {MODKEY, XK_v, spawn, SHCMD("mpc -q next")},
-    {MODKEY, XK_z, spawn, SHCMD("mpc -q prev")},
-    {MODKEY, XK_n, spawn, SHCMD("urxvtc +j -e nvim || urxvt +j -e nvim")},
-    {MODKEY, XK_p, spawn, {.v = dmenucmd}},
-    {MODKEY, XK_a, spawn, {.v = termcmd}},
-    {MODKEY, XK_s, spawn, {.v = browsercmd}},
+
+    /* Windows and layouts. */
     {MODKEY, XK_b, togglebar, {0}},
     {MODKEY, XK_j, focusstackvis, {.i = +1}},
     {MODKEY, XK_k, focusstackvis, {.i = -1}},
@@ -159,7 +165,6 @@ static Key keys[] = {
     {MODKEY | ShiftMask, XK_period, tagmon, {.i = +1}},
     {MODKEY | ShiftMask, XK_s, showall, {0}},
     {MODKEY, XK_h, hide, {0}},
-    {MODKEY, XK_grave, togglescratch, {.v = scratchpadcmd}},
     TAGKEYS(XK_1, 0) TAGKEYS(XK_2, 1) TAGKEYS(XK_3, 2) TAGKEYS(XK_4, 3)
         TAGKEYS(XK_5, 4) TAGKEYS(XK_6, 5) TAGKEYS(XK_7, 6) TAGKEYS(XK_8, 7)
             TAGKEYS(XK_9, 8)};

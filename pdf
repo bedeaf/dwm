@@ -1,0 +1,55 @@
+#!/bin/sh
+# pdf: open a document in sioyek.
+#
+#   pdf                  pick one in dmenu: last opened first, then newest files
+#   pdf FILE...          open these files
+#   pdf --list           print the menu lines and exit
+#
+# PDF_DIRS (colon separated) sets the folders searched; default: $HOME.
+# Hidden and git-ignored files are skipped. Needs fd, dmenu and sioyek. The list of opened files is kept in
+# $XDG_STATE_HOME/pdf.history.
+
+hist="${XDG_STATE_HOME:-$HOME/.local/state}/pdf.history"
+
+fail() {
+    notify-send -a pdf "pdf" "$1" 2>/dev/null
+    printf 'pdf: %s\n' "$1" >&2
+    exit 1
+}
+
+list() {
+    # Opened files that still exist, then every document, newest first.
+    if [ -f "$hist" ]; then
+        while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done < "$hist"
+    fi
+    old_ifs=$IFS; IFS=:; set -f
+    # shellcheck disable=SC2086
+    set -- ${PDF_DIRS:-$HOME}
+    IFS=$old_ifs; set +f
+    fd -a -t f -e pdf -e epub -e cbz -e xps -E node_modules -0 . "$@" |
+        xargs -0r stat --printf '%Y\t%n\n' |
+        sort -rn | cut -f2-
+}
+
+open() {
+    [ -f "$1" ] || fail "no such file: $1"
+    f=$(realpath -- "$1")
+    mkdir -p "${hist%/*}"
+    { printf '%s\n' "$f"; [ -f "$hist" ] && grep -vxF -- "$f" "$hist"; } |
+        head -n 50 > "$hist.$$" && mv "$hist.$$" "$hist"
+    command -v sioyek >/dev/null || fail "sioyek is not installed"
+    setsid -f sioyek --new-window "$f" >/dev/null 2>&1
+}
+
+menu=menu
+command -v menu >/dev/null || menu='dmenu -i -l 12'
+
+case "$1" in
+--list) list | awk '!seen[$0]++' | sed "s|^$HOME/||" ;;
+'')
+    pick=$(list | awk '!seen[$0]++' | sed "s|^$HOME/||" | $menu -l 20 -p 'pdf') || exit 0
+    [ -n "$pick" ] || exit 0
+    case "$pick" in /*) ;; *) pick="$HOME/$pick" ;; esac
+    open "$pick" ;;
+*) for f in "$@"; do open "$f"; done ;;
+esac
