@@ -29,7 +29,7 @@ Read `config.h` before compiling. `config.def.h` contains the same defaults. Add
 
 `Alt` is the modifier. `Alt+a` opens a terminal, `Alt+p` opens dmenu, `Alt+j/k` changes focus, `Alt+1–9` changes tags, `Alt+h` hides a window, `Alt+Shift+s` restores hidden windows, and `Alt+grave` toggles the scratchpad. `Alt+Shift+l` locks the screen and `Alt+Shift+q` exits.
 
-Program keys use the first letter of what they open: `Alt+w` web, `Alt+Shift+w` wifi, `Alt+e` file explorer (SpaceFM), `Alt+d` documents, `Alt+n` nvim, `Alt+r` resources (btop), `Alt+v` volume mixer, `Alt+o` music (ymuse), `Alt+g` go to a window. Everything else starts from `Alt+p`.
+Program keys: `Alt+s` browser, `Alt+y` wifi, `Alt+e` file explorer (SpaceFM), `Alt+d` documents, `Alt+n` nvim, `Alt+r` resources (btop), `Alt+v` volume mixer, `Alt+o` music (ymuse), `Alt+g` go to a window. Everything else starts from `Alt+p`.
 
 `Alt+d` runs `pdf`, a dmenu list of the PDF, EPUB, CBZ and XPS files under your home folder: the ones opened last come first, then the newest. The pick opens in [sioyek](https://sioyek.info). `PDF_DIRS` limits the folders searched.
 
