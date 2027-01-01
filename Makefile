@@ -17,7 +17,12 @@ options:
 .c.o:
 	${CC} -c ${CFLAGS} $<
 
-${OBJ}: config.h config.mk
+# Only dwm.c includes config.h. The header lines make a header edit rebuild
+# what uses it, so `make clean` is not needed between builds.
+${OBJ}: config.mk
+dwm.o: config.h drw.h util.h
+drw.o: drw.h util.h
+util.o: util.h
 
 config.h:
 	cp config.def.h $@
@@ -46,13 +51,29 @@ tests/tray-stacking: tests/tray-stacking.c dwm.c drw.c util.c config.h config.mk
 	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/tray-stacking.c drw.c util.c ${LDFLAGS}
 
 # Use a separate X server and explicitly set DWM_ISOLATED_X_TEST=1.
-test-x11: tests/grab-release tests/tray-stacking tests/tray-hide tests/swallow tests/activate
+test-x11: tests/grab-release tests/tray-stacking tests/tray-hide tests/swallow tests/activate \
+	tests/focus-order tests/robust tests/window-keys
 	./tests/grab-release
 	./tests/tray-stacking
 	./tests/tray-hide
 	./tests/swallow
 	./tests/swallow --sanitized-test
 	./tests/activate
+	./tests/focus-order
+	./tests/robust urgency
+	./tests/robust dock
+	./tests/robust xerror
+	./tests/robust session
+	./tests/window-keys
+
+tests/focus-order: tests/focus-order.c dwm.c drw.c util.c config.h config.mk drw.h util.h push.c
+	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/focus-order.c drw.c util.c ${LDFLAGS}
+
+tests/robust: tests/robust.c dwm.c drw.c util.c config.h config.mk drw.h util.h push.c
+	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/robust.c drw.c util.c ${LDFLAGS}
+
+tests/window-keys: tests/window-keys.c dwm.c drw.c util.c config.h config.mk drw.h util.h push.c
+	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/window-keys.c drw.c util.c ${LDFLAGS}
 
 tests/tray-hide: tests/tray-hide.c dwm.c drw.c util.c config.h config.mk drw.h util.h push.c
 	${CC} ${CFLAGS} -Wno-unused-function -o $@ tests/tray-hide.c drw.c util.c ${LDFLAGS}
@@ -66,6 +87,9 @@ tests/swallow: tests/swallow.c dwm.c drw.c util.c config.h config.mk drw.h util.
 clean:
 	rm -f tests/activate
 	rm -f tests/swallow
+	rm -f tests/focus-order
+	rm -f tests/robust
+	rm -f tests/window-keys
 	rm -f tests/event-storm
 	rm -f tests/tray-stacking
 	rm -f tests/tray-hide

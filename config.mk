@@ -30,8 +30,14 @@ LIBS += -lXRes
 # flags
 CPPFLAGS = -D_DEFAULT_SOURCE -D_BSD_SOURCE -D_POSIX_C_SOURCE=200809L -DVERSION=\"${VERSION}\" ${XINERAMAFLAGS}
 #CFLAGS   = -g -std=c99 -pedantic -Wall -O0 ${INCS} ${CPPFLAGS}
-CFLAGS   = -std=c99 -pedantic -Wall -Wno-deprecated-declarations -Os ${INCS} ${CPPFLAGS}
-LDFLAGS  = ${LIBS}
+# Hardening: checked libc calls, stack protector and clash probes, CET, PIE,
+# and relocations made read-only at startup.
+HARDCFLAGS = -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong \
+	-fstack-clash-protection -fcf-protection=full -fPIE
+HARDLDFLAGS = -pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack
+
+CFLAGS   = -std=c99 -pedantic -Wall -Wno-deprecated-declarations -Os ${HARDCFLAGS} ${INCS} ${CPPFLAGS}
+LDFLAGS  = ${HARDLDFLAGS} ${LIBS}
 
 # Solaris
 #CFLAGS = -fast ${INCS} -DVERSION=\"${VERSION}\"

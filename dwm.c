@@ -41,11 +41,14 @@
    MAX(0, MIN((y) + (h), (m)->wy + (m)->wh) - MAX((y), (m)->wy)))
 #define ISVISIBLE(C)                                                           \
   ((C)->swallowed == NULL &&                                                   \
-   ((C)->tags & (C)->mon->tagset[(C)->mon->seltags]))
+   ((C)->issticky || ((C)->tags & (C)->mon->tagset[(C)->mon->seltags])))
 #define HIDDEN(C) ((C)->ishidden)
 #define MOUSEMASK (BUTTONMASK | PointerMotionMask)
 #define WIDTH(X) ((X)->w + 2 * (X)->bw + gappx)
 #define HEIGHT(X) ((X)->h + 2 * (X)->bw + gappx)
+/* The bar floats: it keeps the same gap to the screen edges as the windows. */
+#define BARX(M) ((M)->wx + gappx)
+#define BARW(M) ((M)->ww - 2 * gappx)
 #define TAGMASK ((1U << LENGTH(tags)) - 1U)
 #define SPTAG (1U << LENGTH(tags))
 #define TEXTW(X) (drw_fontset_getwidth(drw, (X)) + lrpad)
@@ -74,6 +77,7 @@ enum {
   NetSystemTray = NetSupportedCount,
   NetSystemTrayOP,
   NetSystemTrayOrientation,
+  NetDWMFocusOrder,
   NetLast
 };
 enum { Manager, Xembed, XembedInfo, XLast };
@@ -103,6 +107,10 @@ typedef struct {
   const Arg arg;
 } Button;
 
+enum { PARK_NO, PARK_RIGHT, PARK_LEFT, PARK_ABOVE };
+/* Values of _DWM_SLIDE, read by the animation rules in picom.conf. */
+enum { SLIDE_NONE, SLIDE_FROM_RIGHT, SLIDE_FROM_LEFT };
+
 typedef struct Monitor Monitor;
 typedef struct Client Client;
 struct Client {
@@ -116,9 +124,13 @@ struct Client {
   /* Geometry and border last sent to the X server. c->x.. can differ from it
    * (gaps, the borderless single window, hidden clients moved off screen). */
   int srvx, srvy, srvw, srvh, srvbw;
+  int parked;     /* where it waits while its tag is not shown: PARK_* */
+  long slide;     /* last _DWM_SLIDE sent, -1 before the first one */
   unsigned int tags;
   int isfixed, isfloating, isurgent, ishidden, neverfocus, oldstate,
-      isfullscreen, needresize;
+      isfullscreen, needresize, issticky;
+  /* Order of hiding: the highest is the one restorelast() brings back. */
+  unsigned long hideseq;
 
   Client *swallower;
   Client *swallowed;
@@ -198,6 +210,8 @@ static void arrange(Monitor *m);
 static void arrangemon(Monitor *m);
 static void attach(Client *c);
 static void attachstack(Client *c);
+static int atbar(Monitor *m, int x, int y);
+static unsigned int barclick(Monitor *m, int px, Arg *arg);
 static void buttonpress(XEvent *e);
 static void cagepointer(Monitor *m, int x, int y);
 static void checkotherwm(void);
@@ -214,6 +228,7 @@ static void enternotify(XEvent *e);
 static void detach(Client *c);
 static void detachstack(Client *c);
 static Monitor *dirtomon(int dir);
+static void dragtab(const Arg *arg);
 static void drawbar(Monitor *m);
 static void drawbars(void);
 static int drawstatusbar(Monitor *m, int height, const char *text);
@@ -224,6 +239,7 @@ static void focusin(XEvent *e);
 static void focusmon(const Arg *arg);
 static void focusmonitor(Monitor *m);
 static void focusstackvis(const Arg *arg);
+static void focusurgent(const Arg *arg);
 static void focusstackhid(const Arg *arg);
 static void focusstack(int inc, int vis);
 static unsigned long getxembedflags(Window w);
@@ -239,6 +255,7 @@ static int isxembedicon(Window w);
 static void hide(const Arg *arg);
 static void hidewin(Client *c);
 static void incnmaster(const Arg *arg);
+static void nudge(const Arg *arg);
 static void keypress(XEvent *e);
 static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
@@ -246,6 +263,7 @@ static void mappingnotify(XEvent *e);
 static void maprequest(XEvent *e);
 static void monocle(Monitor *m);
 static void motionnotify(XEvent *e);
+static void wheelfocus(const Arg *arg);
 static void movemouse(const Arg *arg);
 static Client *nexttiled(Client *c);
 static void propertynotify(XEvent *e);
@@ -271,16 +289,20 @@ static void setatomprop(Client *c, Atom prop, Atom target, int enabled);
 static void setbarvisible(Monitor *m, int visible);
 static void setclientstate(Client *c, long state);
 static void setfocus(Client *c);
+static void restorelast(const Arg *arg);
 static void setfullscreen(Client *c, int fullscreen);
 static void setlayout(const Arg *arg);
 static void setgaps(const Arg *arg);
 static void setmfact(const Arg *arg);
+static void shifttag(const Arg *arg);
 static void shiftview(const Arg *arg);
 static void setup(void);
 static Monitor *systraytomon(Monitor *m);
 static void seturgent(Client *c, int urg);
 static void showall(const Arg *arg);
 static void showwin(Client *c);
+static int parkpos(Client *c, int *x, int *y);
+static void setslide(Client *c, long how);
 static void showhide(Client *c);
 static void sigchld(int unused);
 static void spawn(const Arg *arg);
@@ -298,6 +320,7 @@ static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
 static void togglegaps(const Arg *arg);
 static void togglescratch(const Arg *arg);
+static void togglesticky(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
 static void togglewin(const Arg *arg);
@@ -307,6 +330,7 @@ static void unmapnotify(XEvent *e);
 static void updatebarpos(Monitor *m);
 static void updatebars(void);
 static void updateclientlist(void);
+static void updatefocusorder(void);
 static int updategeom(void);
 static void updatenumlockmask(void);
 static void updatesizehints(Client *c);
@@ -330,7 +354,7 @@ static void zoom(const Arg *arg);
 
 static Client *prevzoom = NULL;
 static const char broken[] = "broken";
-static char sessionfile[64];
+static char sessionfile[PATH_MAX];
 static char stext[1024];
 static int statusdrawn;
 static int screen;
@@ -338,7 +362,6 @@ static int sw, sh;
 static int bh, blw = 0;
 static int lrpad;
 static int xresclientids;
-static int (*xerrorxlib)(Display *, XErrorEvent *);
 static unsigned int numlockmask = 0;
 static void (*handler[LASTEvent])(XEvent *) = {
     [ButtonPress] = buttonpress,
@@ -356,7 +379,8 @@ static void (*handler[LASTEvent])(XEvent *) = {
     [PropertyNotify] = propertynotify,
     [ResizeRequest] = resizerequest,
     [UnmapNotify] = unmapnotify};
-static Atom swallow_atom, theme_atom;
+static Atom swallow_atom, theme_atom, slide_atom;
+static int arranging; /* inside arrange(): moves may be a tag change */
 static SwallowDef *swallowlist;
 static Systray *systray = NULL;
 static Atom wmatom[WMLast], netatom[NetLast], xatom[XLast];
@@ -506,6 +530,7 @@ void activate(Client *c) {
 }
 
 void arrange(Monitor *m) {
+  arranging = 1;
   if (m)
     showhide(m->stack);
   else
@@ -517,6 +542,7 @@ void arrange(Monitor *m) {
   } else
     for (m = mons; m; m = m->next)
       arrangemon(m);
+  arranging = 0;
 }
 
 void arrangemon(Monitor *m) {
@@ -548,19 +574,37 @@ pid_t wintopid(Window window) {
   return pid;
 }
 
+/* Gives dst the place src holds (swallow: child <-> terminal).
+ * isfullscreen is never copied: it has to match the window's own
+ * _NET_WM_STATE. Copying it left a terminal flagged fullscreen without the
+ * property after a fullscreen child that had swallowed it (feh --fullscreen)
+ * exited: the terminal covered the bar and refused every move and resize.
+ * A fullscreen src hands over the place it had before going fullscreen. */
 void copyclientpos(Client *dst, Client *src) {
+  int fs = src->isfullscreen;
+  int x = fs ? src->oldx : src->x, y = fs ? src->oldy : src->y;
+  int w = fs ? src->oldw : src->w, h = fs ? src->oldh : src->h;
+  int bw = fs ? src->fsbw : src->bw;
+  int floating = fs ? src->oldstate : src->isfloating;
+
   dst->mon = src->mon;
   dst->tags = src->tags;
-  dst->bw = src->bw;
-  dst->isfloating = src->isfloating;
-  resizeclient(dst, src->x, src->y, src->w, src->h);
-  dst->oldx = src->oldx;
-  dst->oldy = src->oldy;
-  dst->oldw = src->oldw;
-  dst->oldh = src->oldh;
-  dst->fsbw = src->fsbw;
-  dst->oldstate = src->oldstate;
-  dst->isfullscreen = src->isfullscreen;
+  dst->issticky = src->issticky;
+  if (dst->isfullscreen) {
+    /* dst stays fullscreen; src's place is where it goes when that ends.
+     * resizeclient rewrites old*, so they are set after it. */
+    resizeclient(dst, dst->mon->mx, dst->mon->my, dst->mon->mw, dst->mon->mh);
+    dst->oldx = x;
+    dst->oldy = y;
+    dst->oldw = w;
+    dst->oldh = h;
+    dst->fsbw = bw;
+    dst->oldstate = floating;
+  } else {
+    dst->bw = bw;
+    dst->isfloating = floating;
+    resizeclient(dst, x, y, w, h);
+  }
 }
 
 /* WINDOWID identifies the originating window even when several terminals
@@ -690,9 +734,64 @@ void attachstack(Client *c) {
   c->mon->stack = c;
 }
 
+/* What is at px on the bar: the click type, and its tag, module or window. */
+/* On the bar, or in the gap between it and the edge of the screen: pushing the
+ * pointer into the edge still hits the bar. The gap under the tray does not. */
+int atbar(Monitor *m, int x, int y) {
+  if (!m->showbar || x < m->mx || x >= m->mx + m->mw || y < m->my ||
+      y >= m->my + m->mh ||
+      x >= BARX(m) + BARW(m) - (int)statustraywidth(m))
+    return 0;
+  return m->topbar ? y < m->by + bh : y >= m->by;
+}
+
+unsigned int barclick(Monitor *m, int px, Arg *arg) {
+  unsigned int i, click = ClkRootWin;
+  int x;
+  Client *c;
+
+  i = x = 0;
+  do
+    x += (int)TAGW(tags[i]);
+  while (px >= x && ++i < LENGTH(tags));
+  if (i < LENGTH(tags)) {
+    click = ClkTagBar;
+    arg->ui = 1U << i;
+  } else if (px < x + blw)
+    click = ClkLtSymbol;
+  else if (px >= BARW(m) - (int)statustraywidth(m) -
+                            (int)displayedstatuswidth(m)) {
+    click = ClkStatusText;
+    arg->ui = statusmoduleat(m, px);
+  }
+  else {
+    unsigned int base, extra, index = 0;
+
+    x += TEXTW(m->ltsymbol);
+    if (m->bt > 0 && m->btw > 0) {
+      base = (unsigned int)m->btw / (unsigned int)m->bt;
+      extra = (unsigned int)m->btw % (unsigned int)m->bt;
+      for (c = m->clients; c; c = c->next) {
+        unsigned int width;
+
+        if (!ISVISIBLE(c))
+          continue;
+        width = base + (index++ < extra);
+        if (px < (int)(x + width))
+          break;
+        x += width;
+      }
+      if (c) {
+        click = ClkWinTitle;
+        arg->v = c;
+      }
+    }
+  }
+  return click;
+}
+
 void buttonpress(XEvent *e) {
   unsigned int i, click;
-  int x;
   Arg arg = {0};
   Client *c;
   Monitor *m;
@@ -716,43 +815,9 @@ void buttonpress(XEvent *e) {
   }
 
   if (m && ev->window == m->barwin) {
-    i = x = 0;
-    do
-      x += (int)TAGW(tags[i]);
-    while (ev->x >= x && ++i < LENGTH(tags));
-    if (i < LENGTH(tags)) {
-      click = ClkTagBar;
-      arg.ui = 1U << i;
-    } else if (ev->x < x + blw)
-      click = ClkLtSymbol;
-    else if (ev->x >= (int)m->ww - (int)statustraywidth(m) -
-                              (int)displayedstatuswidth(m)) {
-      click = ClkStatusText;
-      arg.ui = statusmoduleat(m, ev->x);
-    }
-    else {
-      unsigned int base, extra, index = 0;
-
-      x += TEXTW(m->ltsymbol);
-      if (m->bt > 0 && m->btw > 0) {
-        base = (unsigned int)m->btw / (unsigned int)m->bt;
-        extra = (unsigned int)m->btw % (unsigned int)m->bt;
-        for (c = m->clients; c; c = c->next) {
-          unsigned int width;
-
-          if (!ISVISIBLE(c))
-            continue;
-          width = base + (index++ < extra);
-          if (ev->x < (int)(x + width))
-            break;
-          x += width;
-        }
-        if (c) {
-          click = ClkWinTitle;
-          arg.v = c;
-        }
-      }
-    }
+    click = barclick(m, ev->x, &arg);
+  } else if (ev->window == root && atbar(selmon, ev->x_root, ev->y_root)) {
+    click = barclick(selmon, MAX(ev->x_root - BARX(selmon), 0), &arg);
   } else if ((c = wintoclient(ev->window))) {
     focus(c);
     restack(selmon);
@@ -781,7 +846,7 @@ void cagepointer(Monitor *m, int x, int y) {
 }
 
 void checkotherwm(void) {
-  xerrorxlib = XSetErrorHandler(xerrorstart);
+  XSetErrorHandler(xerrorstart);
 
   XSelectInput(dpy, DefaultRootWindow(dpy), SubstructureRedirectMask);
   XSync(dpy, False);
@@ -849,6 +914,7 @@ void cleanupmon(Monitor *mon) {
 void clientmessage(XEvent *e) {
   XWindowAttributes wa;
   XSetWindowAttributes swa;
+  Monitor *m;
   XClientMessageEvent *cme = &e->xclient;
   Client *c = wintoclient(cme->window);
 
@@ -860,11 +926,17 @@ void clientmessage(XEvent *e) {
       if (cme->data.l[2] <= 0)
         return;
       icon = (Window)cme->data.l[2];
-      if (wintosystrayicon(icon))
+      if (icon == root || icon == systray->win || icon == wmcheckwin ||
+          wintosystrayicon(icon))
         return;
+      for (m = mons; m; m = m->next)
+        if (icon == m->barwin)
+          return;
       if ((c = wintoclient(icon)))
         unmanage(c, 0);
       c = ecalloc(1, sizeof(Client));
+  c->slide = -1;
+  c->parked = PARK_ABOVE; /* its first move is not a tag change */
       c->win = icon;
       if (!XGetWindowAttributes(dpy, c->win, &wa)) {
         free(c);
@@ -879,14 +951,19 @@ void clientmessage(XEvent *e) {
       c->oldbw = wa.border_width;
       c->bw = 0;
       c->isfloating = True;
+      /* Select input before reading _XEMBED_INFO. An icon that sets
+       * XEMBED_MAPPED between the read and XSelectInput() sends a
+       * PropertyNotify nobody receives, and stays hidden for good (the
+       * Bluetooth icon did at login, 2026-12-16). Any change after the
+       * select arrives as an event and updatesystrayiconstate() re-reads. */
+      XSelectInput(dpy, c->win,
+                   StructureNotifyMask | PropertyChangeMask |
+                       ResizeRedirectMask);
       c->tags = (getxembedflags(c->win) & XEMBED_MAPPED) != 0;
 
       updatesizehints(c);
       updatesystrayicongeom(c, wa.width, wa.height);
       XAddToSaveSet(dpy, c->win);
-      XSelectInput(dpy, c->win,
-                   StructureNotifyMask | PropertyChangeMask |
-                       ResizeRedirectMask);
       updatesystrayiconidentity(c);
       XReparentWindow(dpy, c->win, systray->win, 0, 0);
       swa.background_pixel = scheme[SchemeNorm][ColBg].pixel;
@@ -918,8 +995,11 @@ void clientmessage(XEvent *e) {
      * cannot steal focus. */
     if (cme->data.l[0] == 2)
       activate(c);
-    else if (c != selmon->sel && !c->isurgent)
+    else if (c != selmon->sel && !c->isurgent) {
       seturgent(c, 1);
+      /* propertynotify() sees isurgent already set and does not redraw. */
+      drawbar(c->mon);
+    }
   } else if (cme->message_type == swallow_atom) {
     SwallowDef *node;
 
@@ -1271,7 +1351,7 @@ unsigned int statusbarwidth(void) {
 
 unsigned int displayedstatuswidth(Monitor *m) {
   unsigned int occupied = statustraywidth(m);
-  unsigned int available = m->ww > (int)occupied ? m->ww - occupied : 0;
+  unsigned int available = BARW(m) > (int)occupied ? BARW(m) - occupied : 0;
 
   return MIN(statusbarwidth(), available);
 }
@@ -1286,7 +1366,7 @@ int statusmoduleat(Monitor *m, int clickx) {
   char text[sizeof stext];
   char *segment, *sep;
   int i = 0, pos = 0;
-  int start = m->ww - (int)statustraywidth(m) -
+  int start = BARW(m) - (int)statustraywidth(m) -
               (int)displayedstatuswidth(m);
   int rel = MAX(clickx - start - 1, 0);
   int sepwidth = drw_fontset_getwidth(drw, separator);
@@ -1309,9 +1389,9 @@ int drawstatusbar(Monitor *m, int height, const char *status) {
   const char *close, *code, *open, *p = status;
   int custombg = 0, customfg = 0;
   int trayw = (int)statustraywidth(m);
-  int available = MAX(m->ww - trayw, 0);
+  int available = MAX(BARW(m) - trayw, 0);
   int total = (int)MIN(status2dwidth(status) + 2U, (unsigned int)available);
-  int ret = m->ww - total;
+  int ret = BARW(m) - total;
   int x = ret - trayw;
   Clr status_scheme[3];
 
@@ -1355,7 +1435,7 @@ int drawstatusbar(Monitor *m, int height, const char *status) {
         int offset;
 
         if (statusnumber(&number, close, &offset)) {
-          x = MAX(0, MIN(statusadd(x, offset), m->ww));
+          x = MAX(0, MIN(statusadd(x, offset), BARW(m)));
           code = number;
         } else
           code++;
@@ -1390,6 +1470,62 @@ int drawstatusbar(Monitor *m, int height, const char *status) {
   return ret;
 }
 
+/* Click on a window title: show, focus or hide it. Dragged onto a tag, the
+ * window moves there. */
+void dragtab(const Arg *arg) {
+  Client *c = (Client *)arg->v, *i;
+  Monitor *m = selmon;
+  XEvent ev;
+  Arg over = {0};
+  int x, y, dragging = 0;
+  unsigned int click = ClkRootWin;
+
+  if (!c || !getrootptr(&x, &y))
+    return;
+  if (XGrabPointer(dpy, root, False, MOUSEMASK, GrabModeAsync, GrabModeAsync,
+                   None, None, CurrentTime) != GrabSuccess) {
+    togglewin(arg);
+    return;
+  }
+  do {
+    XMaskEvent(dpy, MOUSEMASK | ExposureMask | SubstructureRedirectMask, &ev);
+    switch (ev.type) {
+    case ConfigureRequest:
+    case Expose:
+    case MapRequest:
+      handler[ev.type](&ev);
+      break;
+    case MotionNotify:
+      if (!dragging && abs(ev.xmotion.x_root - x) < snap &&
+          abs(ev.xmotion.y_root - y) < snap)
+        break;
+      if (!dragging)
+        XChangeActivePointerGrab(dpy, MOUSEMASK, cursor[CurMove]->cursor,
+                                 CurrentTime);
+      dragging = 1;
+      /* fallthrough */
+    case ButtonRelease:
+      click = ClkRootWin;
+      if (dragging && atbar(m, ev.xmotion.x_root, ev.xmotion.y_root))
+        click = barclick(m, MAX(ev.xmotion.x_root - BARX(m), 0), &over);
+      break;
+    }
+  } while (ev.type != ButtonRelease);
+  XUngrabPointer(dpy, CurrentTime);
+  /* the window may have closed meanwhile */
+  for (i = m->clients; i && i != c; i = i->next)
+    ;
+  if (!i)
+    return;
+  if (!dragging) {
+    togglewin(arg);
+  } else if (click == ClkTagBar && over.ui & TAGMASK) {
+    c->tags = over.ui & TAGMASK;
+    focus(NULL);
+    arrange(m);
+  }
+}
+
 void drawbar(Monitor *m) {
   int x, w, tw = 0, stw = 0, n = 0, scm;
   int boxs = drw->fonts->h / 9;
@@ -1401,7 +1537,7 @@ void drawbar(Monitor *m) {
     return;
 
   stw = statustraywidth(m);
-  tw = m->ww - drawstatusbar(m, bh, stext);
+  tw = BARW(m) - drawstatusbar(m, bh, stext);
 
   for (c = m->clients; c; c = c->next) {
     if (ISVISIBLE(c))
@@ -1428,7 +1564,7 @@ void drawbar(Monitor *m) {
   drw_setscheme(drw, scheme[SchemeNorm]);
   x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
 
-  if ((w = m->ww - tw - stw - x) > bh) {
+  if ((w = BARW(m) - tw - stw - x) > bh) {
     if (n > 0 && w >= n) {
       int base = w / n;
       int extra = w % n;
@@ -1457,7 +1593,7 @@ void drawbar(Monitor *m) {
   }
   m->bt = w > bh && w >= n ? n : 0;
   m->btw = m->bt ? w : 0;
-  drw_map(drw, m->barwin, 0, 0, m->ww, bh);
+  drw_map(drw, m->barwin, 0, 0, BARW(m), bh);
 }
 
 void drawbars(void) {
@@ -1496,9 +1632,16 @@ Client *findbefore(Client *c) {
 void focus(Client *c) {
   Monitor *oldmon = selmon;
 
-  if (!c || !ISVISIBLE(c))
-    for (c = selmon->stack; c && (!ISVISIBLE(c) || HIDDEN(c)); c = c->snext)
+  if (!c || !ISVISIBLE(c)) {
+    /* A sticky window follows to every tag; it gets the focus only when the
+     * tag has nothing of its own. */
+    for (c = selmon->stack;
+         c && (!ISVISIBLE(c) || HIDDEN(c) || c->issticky); c = c->snext)
       ;
+    if (!c)
+      for (c = selmon->stack; c && (!ISVISIBLE(c) || HIDDEN(c)); c = c->snext)
+        ;
+  }
   if (selmon->sel && selmon->sel != c) {
     unfocus(selmon->sel, 0);
     if (selmon->hidsel) {
@@ -1527,6 +1670,7 @@ void focus(Client *c) {
     drawbar(oldmon);
   if (selmon != oldmon)
     drawbar(selmon);
+  updatefocusorder();
 }
 
 void focusin(XEvent *e) {
@@ -1577,6 +1721,20 @@ void focusmonitor(Monitor *m) {
   }
   selmon = m;
   focus(NULL);
+}
+
+/* Go to a window that asks for attention, on any tag or monitor. */
+void focusurgent(const Arg *arg) {
+  Monitor *m;
+  Client *c;
+
+  (void)arg;
+  for (m = mons; m; m = m->next)
+    for (c = m->clients; c; c = c->next)
+      if (c->isurgent && !c->swallowed) {
+        activate(c);
+        return;
+      }
 }
 
 void focusstackvis(const Arg *arg) {
@@ -1807,8 +1965,13 @@ int gettextprop(Window w, Atom atom, char *text, unsigned int size) {
   if (!text || size == 0)
     return 0;
   text[0] = '\0';
-  if (!XGetTextProperty(dpy, w, &name, atom) || !name.nitems)
+  if (!XGetTextProperty(dpy, w, &name, atom))
     return 0;
+  if (!name.nitems) {
+    if (name.value)
+      XFree(name.value);
+    return 0;
+  }
   if (name.encoding == XA_STRING)
     strncpy(text, (char *)name.value, size - 1);
   else {
@@ -1868,6 +2031,7 @@ void hide(const Arg *arg) {
 }
 
 void hidewin(Client *c) {
+  static unsigned long hideseq;
   XWindowAttributes clientattrs, rootattrs;
 
   if (!c || HIDDEN(c))
@@ -1884,9 +2048,34 @@ void hidewin(Client *c) {
                clientattrs.your_event_mask & ~StructureNotifyMask);
   XUnmapWindow(dpy, c->win);
   setclientstate(c, IconicState);
+  c->hideseq = ++hideseq;
   XSelectInput(dpy, root, rootattrs.your_event_mask);
   XSelectInput(dpy, c->win, clientattrs.your_event_mask);
   XUngrabServer(dpy);
+}
+
+/* Move and resize the focused floating window: arg->v is {dx, dy, dw, dh}.
+ * The window stays inside the monitor's work area. */
+void nudge(const Arg *arg) {
+  const int *d = arg->v;
+  Client *c = selmon->sel;
+  Monitor *m = selmon;
+  XEvent ev;
+  int x, y, w, h;
+
+  if (!c || c->isfullscreen ||
+      (!c->isfloating && m->lt[m->sellt]->arrange))
+    return;
+  w = MAX(MIN(c->w + d[2], m->ww - 2 * c->bw), MAX(c->minw, 40));
+  h = MAX(MIN(c->h + d[3], m->wh - 2 * c->bw), MAX(c->minh, 40));
+  x = MAX(MIN(c->x + d[0], m->wx + m->ww - w - 2 * c->bw), m->wx);
+  y = MAX(MIN(c->y + d[1], m->wy + m->wh - h - 2 * c->bw), m->wy);
+  resize(c, x, y, w, h, 0);
+  /* Keep the pointer on it, or the window uncovered below takes the focus. */
+  XWarpPointer(dpy, None, c->win, 0, 0, 0, 0, c->w / 2, c->h / 2);
+  XSync(dpy, False);
+  while (XCheckMaskEvent(dpy, EnterWindowMask, &ev))
+    ;
 }
 
 void incnmaster(const Arg *arg) {
@@ -1940,6 +2129,8 @@ void manage(Window w, XWindowAttributes *wa) {
   Client *c, *t = NULL;
   Window trans = None;
   XWindowChanges wc;
+  XSizeHints hints;
+  long supplied;
 
   c = ecalloc(1, sizeof(Client));
   c->win = w;
@@ -1993,6 +2184,23 @@ void manage(Window w, XWindowAttributes *wa) {
     c->isfloating = c->oldstate = trans != None || c->isfixed;
   if (c->isfloating)
     XRaiseWindow(dpy, c->win);
+  /* A new floating window that asked for no place would land in the top left
+   * corner: put it in the middle of its parent, or of the screen. */
+  if (c->isfloating && !c->isfullscreen && !c->swallower &&
+      wa->map_state == IsUnmapped && !HIDDEN(c) && wa->x == 0 && wa->y == 0 &&
+      (!XGetWMNormalHints(dpy, w, &hints, &supplied) ||
+       !(hints.flags & (USPosition | PPosition)))) {
+    int over = t && ISVISIBLE(t) && !HIDDEN(t);
+
+    c->x = over ? t->x + (t->w - c->w) / 2
+                : c->mon->wx + (c->mon->ww - c->w) / 2 - c->bw;
+    c->y = over ? t->y + (t->h - c->h) / 2
+                : c->mon->wy + (c->mon->wh - c->h) / 2 - c->bw;
+    c->x = MAX(MIN(c->x, c->mon->wx + c->mon->ww - c->w - 2 * c->bw),
+               c->mon->wx);
+    c->y = MAX(MIN(c->y, c->mon->wy + c->mon->wh - c->h - 2 * c->bw),
+               c->mon->wy);
+  }
   if (!c->swallower) {
     attach(c);
     attachstack(c);
@@ -2062,6 +2270,34 @@ void monocle(Monitor *m) {
     snprintf(m->ltsymbol, sizeof m->ltsymbol, "[%u]", n);
   for (c = nexttiled(m->clients); c; c = nexttiled(c->next))
     resize(c, m->wx, m->wy, m->ww - 2 * c->bw, m->wh - 2 * c->bw, 0);
+}
+
+/* Wheel on the window titles: the next or previous window that is shown.
+ * Unlike focusstack, leaves the pointer on the bar. */
+void wheelfocus(const Arg *arg) {
+  Client *c, *first = NULL, *last = NULL, *prev = NULL, *next = NULL;
+  int seen = 0;
+
+  if (selmon->sel && selmon->sel->isfullscreen && lockfullscreen)
+    return;
+  for (c = selmon->clients; c; c = c->next) {
+    if (!ISVISIBLE(c) || HIDDEN(c))
+      continue;
+    if (!first)
+      first = c;
+    if (c == selmon->sel)
+      seen = 1;
+    else if (!seen)
+      prev = c;
+    else if (!next)
+      next = c;
+    last = c;
+  }
+  c = arg->i > 0 ? (next ? next : first) : (prev ? prev : last);
+  if (c && c != selmon->sel) {
+    focus(c);
+    restack(selmon);
+  }
 }
 
 void motionnotify(XEvent *e) {
@@ -2322,25 +2558,20 @@ void saveSession(void) {
     fprintf(fw, "M %d %u %u %u\n", m->num, m->tagset[0], m->tagset[1],
             m->seltags);
     for (c = m->clients; c; c = c->next)
-      fprintf(fw, "C %lu %u %d\n", c->win, c->tags, m->num);
+      fprintf(fw, "C %lu %u %d %d\n", c->win, c->tags, m->num, c->issticky);
   }
   if (fclose(fw) == EOF)
     fprintf(stderr, "dwm: cannot finish saving session\n");
 }
 
 void restoreSession(void) {
-  const char *sessionpath = sessionfile;
-  FILE *fr = fopen(sessionpath, "r");
+  FILE *fr = fopen(sessionfile, "r");
   Monitor *m, *target;
   Client *c, *found;
   char line[128];
 
-  if (!fr) {
-    sessionpath = "/tmp/dwm-session";
-    fr = fopen(sessionpath, "r");
-    if (!fr)
-      return;
-  }
+  if (!fr)
+    return;
 
   while (fgets(line, sizeof line, fr)) {
     if (line[0] == 'S') {
@@ -2389,9 +2620,11 @@ void restoreSession(void) {
     } else if (line[0] == 'C') {
       unsigned long winid;
       unsigned int clienttags;
-      int monnum;
+      int monnum, sticky = 0;
 
-      if (sscanf(line + 1, "%lu %u %d", &winid, &clienttags, &monnum) != 3)
+      /* A dwm from before sticky windows wrote three fields. */
+      if (sscanf(line + 1, "%lu %u %d %d", &winid, &clienttags, &monnum,
+                 &sticky) < 3)
         continue;
       found = NULL;
       for (m = mons; m && !found; m = m->next)
@@ -2413,13 +2646,14 @@ void restoreSession(void) {
         attachstack(found);
       }
       found->tags = clienttags & (TAGMASK | SPTAG);
+      found->issticky = sticky == 1 && !(found->tags & SPTAG);
       if (!found->tags)
         found->tags = found->mon->tagset[found->mon->seltags] & TAGMASK;
     }
   }
 
   fclose(fr);
-  remove(sessionpath);
+  remove(sessionfile);
   focus(NULL);
   arrange(NULL);
   drawbars();
@@ -2429,10 +2663,8 @@ void quit(const Arg *arg) {
   restart = arg && arg->i;
   if (restart)
     saveSession();
-  else {
+  else
     remove(sessionfile);
-    remove("/tmp/dwm-session");
-  }
 
   running = 0;
 }
@@ -2468,7 +2700,7 @@ void resize(Client *c, int x, int y, int w, int h, int interact) {
 }
 
 void resizebarwin(Monitor *m) {
-  XMoveResizeWindow(dpy, m->barwin, m->wx, m->by, m->ww, bh);
+  XMoveResizeWindow(dpy, m->barwin, BARX(m), m->by, BARW(m), bh);
 }
 
 static void setsrvgeom(Client *c, int x, int y, int w, int h) {
@@ -2490,9 +2722,11 @@ void resizeclient(Client *c, int x, int y, int w, int h) {
   } else {
     if (c->mon->lt[c->mon->sellt]->arrange == monocle ||
         (nexttiled(c->mon->clients) == c && !nexttiled(c->next))) {
-      gapoffset = 0;
+      /* A lone window keeps the gap, so the wallpaper shows around it, but
+       * needs no border: there is nothing to tell it apart from. */
+      gapoffset = gappx;
       wc.border_width = 0;
-      gapincr = -2 * borderpx;
+      gapincr = 2 * gappx - 2 * borderpx;
     } else {
       gapoffset = gappx;
       gapincr = 2 * gappx;
@@ -2513,6 +2747,8 @@ void resizeclient(Client *c, int x, int y, int w, int h) {
   if (wc.x == c->srvx && wc.y == c->srvy && wc.width == c->srvw &&
       wc.height == c->srvh && wc.border_width == c->srvbw)
     return;
+  if (!arranging) /* moved by hand, not by a tag change */
+    setslide(c, SLIDE_NONE);
   setsrvgeom(c, wc.x, wc.y, wc.width, wc.height);
   c->srvbw = wc.border_width;
   XConfigureWindow(dpy, c->win, CWX | CWY | CWWidth | CWHeight | CWBorderWidth,
@@ -2969,6 +3205,27 @@ void setfocus(Client *c) {
             CurrentTime, 0, 0, 0);
 }
 
+/* Bring back the window hidden last: one of this tag if there is any,
+ * otherwise go to the tag it is on. */
+void restorelast(const Arg *arg) {
+  Monitor *m;
+  Client *c, *here = NULL, *any = NULL;
+
+  (void)arg;
+  for (m = mons; m; m = m->next)
+    for (c = m->clients; c; c = c->next) {
+      if (!HIDDEN(c) || c->swallowed)
+        continue;
+      if (!any || c->hideseq > any->hideseq)
+        any = c;
+      if (m == selmon && ISVISIBLE(c) &&
+          (!here || c->hideseq > here->hideseq))
+        here = c;
+    }
+  if (here || any)
+    activate(here ? here : any);
+}
+
 void setfullscreen(Client *c, int fullscreen) {
   if (fullscreen && !c->isfullscreen) {
     setatomprop(c, netatom[NetWMState], netatom[NetWMFullscreen], 1);
@@ -3026,6 +3283,7 @@ void togglefullscreen(const Arg *arg) {
 
 void togglegaps(const Arg *arg) {
   static int savedgaps;
+  Monitor *m;
 
   (void)arg;
   if (gappx) {
@@ -3034,7 +3292,26 @@ void togglegaps(const Arg *arg) {
   } else {
     gappx = savedgaps ? savedgaps : defaultgappx;
   }
+  for (m = mons; m; m = m->next) {
+    updatebarpos(m);
+    resizebarwin(m);
+  }
+  updatesystray();
   arrange(NULL);
+  drawbars();
+}
+
+/* Take the focused window to the tag next to it and follow. */
+void shifttag(const Arg *arg) {
+  Client *c = selmon->sel;
+  unsigned int i, n = LENGTH(tags);
+
+  if (!c || !(c->tags & TAGMASK))
+    return;
+  for (i = 0; !(c->tags & 1U << i); i++)
+    ;
+  i = (i + n + (unsigned int)(arg->i % (int)n)) % n;
+  tag(&(Arg){.ui = 1U << i});
 }
 
 void shiftview(const Arg *arg) {
@@ -3073,6 +3350,8 @@ void setup(void) {
   XSetWindowAttributes wa;
   Atom utf8string;
   char trayselection[32];
+  const char *runtimedir;
+  int n;
 
   sa.sa_handler = sigchld;
   sa.sa_flags = SA_NOCLDSTOP | SA_RESTART;
@@ -3086,8 +3365,18 @@ void setup(void) {
   for (displayname = (const unsigned char *)DisplayString(dpy); *displayname;
        displayname++)
     displayhash = ((displayhash << 5) + displayhash) ^ *displayname;
-  snprintf(sessionfile, sizeof sessionfile, "/tmp/dwm-session-%lu-%lu",
-           (unsigned long)getuid(), displayhash);
+  /* The runtime directory is 0700 and ours; /tmp is shared, and a planted
+   * file there would decide where windows go after a restart. */
+  runtimedir = getenv("XDG_RUNTIME_DIR");
+  if (runtimedir && runtimedir[0] == '/')
+    n = snprintf(sessionfile, sizeof sessionfile, "%s/dwm-session-%lu",
+                 runtimedir, displayhash);
+  else
+    n = snprintf(sessionfile, sizeof sessionfile,
+                 "/run/user/%lu/dwm-session-%lu", (unsigned long)getuid(),
+                 displayhash);
+  if (n < 0 || (size_t)n >= sizeof sessionfile)
+    die("dwm: XDG_RUNTIME_DIR is too long");
   sw = DisplayWidth(dpy, screen);
   sh = DisplayHeight(dpy, screen);
   root = RootWindow(dpy, screen);
@@ -3121,6 +3410,8 @@ void setup(void) {
   netatom[NetWMWindowTypeNormal] =
       XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_NORMAL", False);
   netatom[NetClientList] = XInternAtom(dpy, "_NET_CLIENT_LIST", False);
+  slide_atom = XInternAtom(dpy, "_DWM_SLIDE", False);
+  netatom[NetDWMFocusOrder] = XInternAtom(dpy, "_DWM_FOCUS_ORDER", False);
   xatom[Manager] = XInternAtom(dpy, "MANAGER", False);
   xatom[Xembed] = XInternAtom(dpy, "_XEMBED", False);
   xatom[XembedInfo] = XInternAtom(dpy, "_XEMBED_INFO", False);
@@ -3154,6 +3445,7 @@ void setup(void) {
                   PropModeReplace, (unsigned char *)netatom,
                   NetSupportedCount);
   XDeleteProperty(dpy, root, netatom[NetClientList]);
+  XDeleteProperty(dpy, root, netatom[NetDWMFocusOrder]);
 
   wa.cursor = cursor[CurNormal]->cursor;
   wa.event_mask = SubstructureRedirectMask | SubstructureNotifyMask |
@@ -3201,10 +3493,45 @@ void showwin(Client *c) {
 }
 
 
+/* Tell picom which way the next move of the window should slide. Must be sent
+ * before the move itself. */
+void setslide(Client *c, long how) {
+  if (c->slide == how)
+    return;
+  c->slide = how;
+  XChangeProperty(dpy, c->win, slide_atom, XA_CARDINAL, 32, PropModeReplace,
+                  (unsigned char *)&how, 1);
+}
+
+/* Where a window of another tag waits: one screen to the left if its tag is
+ * before the shown one, else to the right. With a second monitor, or for a
+ * window that hangs over the edge, it waits above the screen and does not
+ * slide. */
+int parkpos(Client *c, int *x, int *y) {
+  Monitor *m = c->mon;
+  unsigned int shown = m->tagset[m->seltags] & TAGMASK, own = c->tags & TAGMASK;
+  int right = !own || (shown && (own & -own) > (shown & -shown));
+
+  *x = c->x;
+  *y = c->y;
+  if (mons->next || c->x < m->wx || c->x + c->w > m->wx + m->ww) {
+    *y = HEIGHT(c) * -2;
+    return PARK_ABOVE;
+  }
+  *x += right ? m->ww : -m->ww;
+  return right ? PARK_RIGHT : PARK_LEFT;
+}
+
 void showhide(Client *c) {
+  int px, py, park;
+
   if (!c)
     return;
   if (ISVISIBLE(c)) {
+    setslide(c, c->parked == PARK_RIGHT  ? SLIDE_FROM_RIGHT
+                : c->parked == PARK_LEFT ? SLIDE_FROM_LEFT
+                                         : SLIDE_NONE);
+    c->parked = PARK_NO;
     if (c->needresize) {
       c->needresize = 0;
       setsrvgeom(c, c->x, c->y, c->w, c->h);
@@ -3221,9 +3548,19 @@ void showhide(Client *c) {
   } else {
 
     showhide(c->snext);
-    if (c->srvx != WIDTH(c) * -2 || c->srvy != c->y) {
-      c->srvx = WIDTH(c) * -2;
-      c->srvy = c->y;
+    park = parkpos(c, &px, &py);
+    if (c->parked != park) {
+      /* Leaving: moves along with the windows that come in. A window that was
+       * hidden already only changes sides, unseen. */
+      if (c->parked != PARK_NO || park == PARK_ABOVE || c->swallowed)
+        setslide(c, SLIDE_NONE);
+      else
+        setslide(c, park == PARK_LEFT ? SLIDE_FROM_RIGHT : SLIDE_FROM_LEFT);
+      c->parked = park;
+    }
+    if (c->srvx != px || c->srvy != py) {
+      c->srvx = px;
+      c->srvy = py;
       XMoveWindow(dpy, c->win, c->srvx, c->srvy);
     }
   }
@@ -3262,7 +3599,7 @@ void spawn(const Arg *arg) {
 void statusclick(const Arg *arg) {
   unsigned int module = arg->ui & 0xffU;
 
-  if (module >= LENGTH(statuscmds))
+  if (module >= LENGTH(statuscmds) || !statuscmds[module])
     return;
   spawn(&(Arg){.v = statuscmds[module]});
 }
@@ -3285,7 +3622,7 @@ void tagmon(const Arg *arg) {
 
 void tile(Monitor *m) {
   unsigned int i, masters, n;
-  int h, mw, my, ty;
+  int h, mw, my, ty, shared;
   Client *c;
 
   for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++)
@@ -3298,19 +3635,22 @@ void tile(Monitor *m) {
     mw = masters ? (int)(m->ww * m->mfact) : 0;
   else
     mw = m->ww;
+  /* resizeclient() cuts a gap from every side, so neighbours overlap by one
+   * gap here: the space between windows is then as wide as at the edges. */
+  shared = masters ? gappx : 0;
   for (i = my = ty = 0, c = nexttiled(m->clients); c;
        c = nexttiled(c->next), i++) {
     if (i >= n)
       break;
     if (i < masters) {
-      h = (m->wh - my) / (int)(masters - i);
+      h = (m->wh - my + (int)(masters - i - 1) * gappx) / (int)(masters - i);
       resize(c, m->wx, m->wy + my, mw - (2 * c->bw), h - (2 * c->bw), 0);
       if (my + HEIGHT(c) < m->wh)
         my += HEIGHT(c);
     } else {
-      h = (m->wh - ty) / (int)(n - i);
-      resize(c, m->wx + mw, m->wy + ty, m->ww - mw - (2 * c->bw),
-             h - (2 * c->bw), 0);
+      h = (m->wh - ty + (int)(n - i - 1) * gappx) / (int)(n - i);
+      resize(c, m->wx + mw - shared, m->wy + ty,
+             m->ww - mw + shared - (2 * c->bw), h - (2 * c->bw), 0);
       if (ty + HEIGHT(c) < m->wh)
         ty += HEIGHT(c);
     }
@@ -3336,6 +3676,19 @@ void togglefloating(const Arg *arg) {
   if (selmon->sel->isfloating)
     resize(selmon->sel, selmon->sel->x, selmon->sel->y, selmon->sel->w,
            selmon->sel->h, 0);
+  arrange(selmon);
+}
+
+/* Show the focused window on every tag, or only on its own again. */
+void togglesticky(const Arg *arg) {
+  Client *c = selmon->sel;
+
+  (void)arg;
+  if (!c || c->tags & SPTAG)
+    return;
+  c->issticky = !c->issticky;
+  if (!ISVISIBLE(c))
+    focus(NULL);
   arrange(selmon);
 }
 
@@ -3534,6 +3887,7 @@ void unmanage(Client *c, int destroyed) {
     prevzoom = NULL;
   free(c);
   updateclientlist();
+  updatefocusorder();
   arrange(m);
 
   if (refocus) {
@@ -3581,9 +3935,9 @@ void updatebars(void) {
   for (m = mons; m; m = m->next) {
     if (m->barwin)
       continue;
-    w = m->ww;
+    w = BARW(m);
     m->barwin = XCreateWindow(
-        dpy, root, m->wx, m->by, w, bh, 0, DefaultDepth(dpy, screen),
+        dpy, root, BARX(m), m->by, w, bh, 0, DefaultDepth(dpy, screen),
         CopyFromParent, DefaultVisual(dpy, screen),
         CWOverrideRedirect | CWBackPixmap | CWEventMask, &wa);
     XDefineCursor(dpy, m->barwin, cursor[CurNormal]->cursor);
@@ -3598,9 +3952,9 @@ void updatebarpos(Monitor *m) {
   m->wy = m->my;
   m->wh = m->mh;
   if (m->showbar) {
-    m->wh -= bh;
-    m->by = m->topbar ? m->wy : m->wy + m->wh;
-    m->wy = m->topbar ? m->wy + bh : m->wy;
+    m->wh -= bh + gappx;
+    m->by = m->topbar ? m->wy + gappx : m->wy + m->wh;
+    m->wy = m->topbar ? m->wy + bh + gappx : m->wy;
   } else
     m->by = -bh;
 }
@@ -3626,6 +3980,44 @@ void updateclientlist(void) {
   XChangeProperty(dpy, root, netatom[NetClientList], XA_WINDOW, 32,
                   PropModeReplace, (unsigned char *)windows, (int)count);
   free(windows);
+}
+
+/* Root property _DWM_FOCUS_ORDER: every client, most recently focused first
+ * (the selected monitor's focus stack, then the other monitors'). Read by
+ * window lists. Written only when the order changed. */
+void updatefocusorder(void) {
+  static Window *last;
+  static size_t lastcount;
+  Monitor *m;
+  Client *c;
+  Window *order = NULL;
+  size_t count = 0, i = 0;
+
+  for (m = mons; m; m = m->next)
+    for (c = m->stack; c; c = c->snext)
+      count++;
+  if (count)
+    order = ecalloc(count, sizeof(*order));
+  if (selmon)
+    for (c = selmon->stack; c; c = c->snext)
+      order[i++] = c->win;
+  for (m = mons; m; m = m->next)
+    if (m != selmon)
+      for (c = m->stack; c; c = c->snext)
+        order[i++] = c->win;
+  if (count == lastcount &&
+      (!count || !memcmp(order, last, count * sizeof(*order)))) {
+    free(order);
+    return;
+  }
+  if (count)
+    XChangeProperty(dpy, root, netatom[NetDWMFocusOrder], XA_WINDOW, 32,
+                    PropModeReplace, (unsigned char *)order, (int)count);
+  else
+    XDeleteProperty(dpy, root, netatom[NetDWMFocusOrder]);
+  free(last);
+  last = order;
+  lastcount = count;
 }
 
 int updategeom(void) {
@@ -3821,6 +4213,9 @@ static int systraypriority(const char *identity) {
     return 1;
   if (!strcasecmp(identity, "clipit"))
     return 2;
+  /* iris (download watcher) always sits at the right end of the tray. */
+  if (!strcasecmp(identity, "iris"))
+    return 9;
   return 3;
 }
 
@@ -3936,7 +4331,7 @@ void updatesystray(void) {
 
   if (!showsystray || !(m = systraytomon(NULL)))
     return;
-  x = m->mx + m->mw;
+  x = BARX(m) + BARW(m);
   if (!systray) {
     systray = ecalloc(1, sizeof(Systray));
     systray->win = XCreateSimpleWindow(dpy, root, x, m->by, w, bh, 0, 0,
@@ -4151,9 +4546,12 @@ int xerror(Display *display, XErrorEvent *event) {
       (event->request_code == X_CopyArea &&
        event->error_code == BadDrawable))
     return 0;
-  fprintf(stderr, "dwm: fatal error: request code=%d, error code=%d\n",
+  /* dwm is the session: exiting here, as Xlib's handler does, would close
+   * every program over one refused request. A lost connection still ends dwm
+   * through the I/O error handler. */
+  fprintf(stderr, "dwm: X error: request code=%d, error code=%d\n",
           event->request_code, event->error_code);
-  return xerrorxlib(display, event);
+  return 0;
 }
 
 int xerrordummy(Display *display, XErrorEvent *event) {

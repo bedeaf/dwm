@@ -12,6 +12,11 @@ My daily window manager on Void Linux. Based on dwm 6.3 and the terror-dwm fork,
 - Bar labels use application names instead of document or terminal titles.
 - Automatic terminal swallowing on Linux, including terminals sharing urxvtd.
 - A window list (`Alt+g`): pick any window and dwm brings it to the front, switching its tag and monitor and unhiding it. Pager requests (`_NET_ACTIVE_WINDOW` source 2) do this; applications still only get the urgent hint, so they cannot steal focus.
+- The bar floats with the same gap as the windows, and a window alone on a tag keeps the gap too. `Alt+y` turns the gaps off.
+- Sticky windows stay on every tag. New floating windows without a position open in the middle of their parent or the screen.
+- The mouse works on the bar: drag a title onto a tag to move the window there; the wheel changes the tag, the focused window or the volume, depending on what is under the pointer.
+- An X error is logged and dwm keeps running, so one refused request no longer ends the session. Broken tray requests are refused, and the restart file lives in the private runtime directory instead of `/tmp`.
+- `_DWM_SLIDE` on a window tells a compositor which way it moves on a tag change (1 from the right, 2 from the left). [void-config](https://github.com/bedeaf/void-config) has the matching picom rules. `_DWM_FOCUS_ORDER` on the root window lists the windows, last focused first.
 - Tests cover bar-label privacy and 720 tray docking permutations. Separate X11 tests exercise pointer grabs and tray stacking.
 
 ## Build and use
@@ -31,7 +36,7 @@ Read `config.h` before compiling. `config.def.h` contains the same defaults. Add
 
 Program keys: `Alt+s` browser, `Alt+e` file explorer (SpaceFM), `Alt+d` documents, `Alt+n` nvim, `Alt+r` resources (btop), `Alt+o` music (ymuse), `Alt+g` go to a window. Everything else starts from `Alt+p`.
 
-Window keys: `Alt+w` puts any window on the whole screen and back, `Alt+z` and `Alt+x` go to the tag on the left and right, `Alt+y` turns the gaps off and on, and `Alt+v` resets the master width.
+Window keys: `Alt+w` puts any window on the whole screen and back, `Alt+z` and `Alt+x` go to the tag on the left and right, `Alt+y` turns the gaps off and on, and `Alt+v` resets the master width. `Alt+Shift+z` and `Alt+Shift+x` take the window along to the next tag, `Alt+Shift+c` makes it sticky, `Alt+Shift+h` brings back the window hidden last, and `Alt+u` goes to the window that asks for attention. `Alt+Ctrl+arrows` move a floating window; with `Shift` they resize it.
 
 `Alt+d` runs `pdf`, a dmenu list of the PDF, EPUB, CBZ and XPS files under your home folder: the ones opened last come first, then the newest. The pick opens in [sioyek](https://sioyek.info). `PDF_DIRS` limits the folders searched.
 
