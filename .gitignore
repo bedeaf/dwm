@@ -8,3 +8,8 @@
 /tests/tray-hide
 /tests/tag-animation
 /tests/swallow
+/tests/activate
+/tests/event-storm
+/tests/focus-order
+/tests/robust
+/tests/window-keys

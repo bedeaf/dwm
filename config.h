@@ -5,8 +5,8 @@
 
 static const int borderpx = 2;
 static const int focusmonOnEnter = 0;
-static const int defaultgappx = 0;
-static int gappx = 0;
+static const int defaultgappx = 12;
+static int gappx = 12;
 static const int snap = 20;
 static const unsigned int systraypinning = 0;
 static const unsigned int systrayspacing = 2;
@@ -24,14 +24,14 @@ static const char dmenufont[] =
 
 /* eyes.nvim dark: black background, neutral grayscale surfaces and text. */
 static char col_bg[8]          = "#000000";
-static char col_fg_norm[8]     = "#a0a0a0";
+static char col_fg_norm[8]     = "#b4b4b4";
 static char col_border_norm[8] = "#202020";
 static char col_bg_sel[8]      = "#202020";
-static char col_fg_sel[8]      = "#e0e0e0";
-static char col_border_sel[8]  = "#a0a0a0";
+static char col_fg_sel[8]      = "#f0f0f0";
+static char col_border_sel[8]  = "#d0d0d0";
 static char col_bg_tab[8]      = "#101010";
 static char col_bg_back[8]     = "#000000";
-static char col_fg_tab[8]      = "#c0c0c0";
+static char col_fg_tab[8]      = "#d4d4d4";
 static char col_fg_hid[8]      = "#606060";
 static const char *colors[][3] = {
     [SchemeNorm]  = {col_fg_norm, col_bg, col_border_norm},
@@ -73,6 +73,8 @@ static const Layout layouts[] = {
   {                                                                            \
     .v = (const char *[]) { "/bin/sh", "-c", cmd, NULL }                     \
   }
+
+#define NUDGE(dx, dy, dw, dh) {.v = (const int[]) {dx, dy, dw, dh}}
 
 static char dmenumon[12] = "0";
 #define TERM(...) "/bin/sh", "-c", "urxvtc +j " __VA_ARGS__ " || urxvt +j " __VA_ARGS__, NULL
@@ -128,6 +130,7 @@ static Key keys[] = {
     {0, XF86XK_AudioLowerVolume, spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ -5%")},
     {0, XF86XK_AudioRaiseVolume, spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ +5%")},
     {0, XF86XK_AudioMute, spawn, SHCMD("pactl set-sink-mute @DEFAULT_SINK@ toggle")},
+    {0, XF86XK_AudioMicMute, spawn, SHCMD("pactl set-source-mute @DEFAULT_SOURCE@ toggle")},
     {0, XF86XK_AudioPlay, spawn, SHCMD("mpc -q toggle")},
     {0, XF86XK_AudioStop, spawn, SHCMD("mpc -q stop")},
     {0, XF86XK_AudioNext, spawn, SHCMD("mpc -q next")},
@@ -137,6 +140,19 @@ static Key keys[] = {
     {MODKEY, XK_w, togglefullscreen, {0}},               /* whole screen */
     {MODKEY, XK_z, shiftview, {.i = -1}},                /* tag to the left */
     {MODKEY, XK_x, shiftview, {.i = +1}},                /* tag to the right */
+    {MODKEY | ShiftMask, XK_z, shifttag, {.i = -1}},     /* same, with window */
+    {MODKEY | ShiftMask, XK_x, shifttag, {.i = +1}},
+    {MODKEY, XK_u, focusurgent, {0}},                    /* urgent window */
+    {MODKEY | ShiftMask, XK_c, togglesticky, {0}},       /* on every tag */
+    /* Floating window: Ctrl+arrows move it, with Shift they resize it. */
+    {MODKEY | ControlMask, XK_Left, nudge, NUDGE(-40, 0, 0, 0)},
+    {MODKEY | ControlMask, XK_Right, nudge, NUDGE(40, 0, 0, 0)},
+    {MODKEY | ControlMask, XK_Up, nudge, NUDGE(0, -40, 0, 0)},
+    {MODKEY | ControlMask, XK_Down, nudge, NUDGE(0, 40, 0, 0)},
+    {MODKEY | ControlMask | ShiftMask, XK_Left, nudge, NUDGE(0, 0, -40, 0)},
+    {MODKEY | ControlMask | ShiftMask, XK_Right, nudge, NUDGE(0, 0, 40, 0)},
+    {MODKEY | ControlMask | ShiftMask, XK_Up, nudge, NUDGE(0, 0, 0, -40)},
+    {MODKEY | ControlMask | ShiftMask, XK_Down, nudge, NUDGE(0, 0, 0, 40)},
     {MODKEY, XK_y, togglegaps, {0}},
     {MODKEY, XK_v, setmfact, {.f = 1.55}},               /* split as at start */
     {MODKEY, XK_b, togglebar, {0}},
@@ -166,6 +182,7 @@ static Key keys[] = {
     {MODKEY | ShiftMask, XK_period, tagmon, {.i = +1}},
     {MODKEY | ShiftMask, XK_s, showall, {0}},
     {MODKEY, XK_h, hide, {0}},
+    {MODKEY | ShiftMask, XK_h, restorelast, {0}},        /* undo the last hide */
     TAGKEYS(XK_1, 0) TAGKEYS(XK_2, 1) TAGKEYS(XK_3, 2) TAGKEYS(XK_4, 3)
         TAGKEYS(XK_5, 4) TAGKEYS(XK_6, 5) TAGKEYS(XK_7, 6) TAGKEYS(XK_8, 7)
             TAGKEYS(XK_9, 8)};
@@ -173,16 +190,25 @@ static Key keys[] = {
 static Button buttons[] = {
     {ClkLtSymbol, 0, Button1, setlayout, {0}},
     {ClkLtSymbol, 0, Button3, setlayout, {.v = &layouts[2]}},
-    {ClkWinTitle, 0, Button1, togglewin, {0}},
+    /* click: show, focus or hide; drag onto a tag: move the window there */
+    {ClkWinTitle, 0, Button1, dragtab, {0}},
+    {ClkWinTitle, 0, Button4, wheelfocus, {.i = -1}},
+    {ClkWinTitle, 0, Button5, wheelfocus, {.i = +1}},
     {ClkWinTitle, 0, Button2, zoom, {0}},
     {ClkStatusText, 0, Button1, statusclick, {0}},
     {ClkStatusText, 0, Button2, spawn, {.v = termcmd}},
     {ClkStatusText, 0, Button3, statusclick, {0}},
+    {ClkStatusText, 0, Button4, spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ +5%")},
+    {ClkStatusText, 0, Button5, spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ -5%")},
     {ClkClientWin, MODKEY, Button1, movemouse, {0}},
     {ClkClientWin, MODKEY, Button2, togglefloating, {0}},
     {ClkClientWin, MODKEY, Button3, resizemouse, {0}},
     {ClkTagBar, 0, Button1, view, {0}},
     {ClkTagBar, 0, Button3, toggleview, {0}},
+    {ClkTagBar, 0, Button4, shiftview, {.i = -1}},
+    {ClkTagBar, 0, Button5, shiftview, {.i = +1}},
+    {ClkRootWin, 0, Button4, shiftview, {.i = -1}},     /* empty desktop */
+    {ClkRootWin, 0, Button5, shiftview, {.i = +1}},
     {ClkTagBar, MODKEY, Button1, tag, {0}},
     {ClkTagBar, MODKEY, Button3, toggletag, {0}},
 };
